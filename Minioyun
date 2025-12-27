@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mini Oyun</title>
+<style>
+  :root{
+    --bg:#0b0b0d;
+    --fg:#fff;
+    --accent:#e74c3c;
+    --panel-bg: rgba(255,255,255,0.04);
+  }
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Inter,Arial,Helvetica,sans-serif}
+  #oyun{
+    width:100vw;height:100vh;position:relative;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;
+  }
+  #hud{
+    position:fixed;top:12px;left:12px;font-size:18px;z-index:40;
+    background:var(--panel-bg);padding:8px 12px;border-radius:8px;
+    display:flex;gap:12px;align-items:center;
+  }
+  #puan, #time, #best {min-width:76px}
+  #ball{
+    width:60px;height:60px;background:var(--accent);border-radius:50%;
+    position:absolute;touch-action:none;display:flex;align-items:center;justify-content:center;
+    box-shadow:0 6px 18px rgba(0,0,0,0.4);
+    user-select:none;cursor:pointer;z-index:20;
+  }
+  #startOverlay{
+    position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(0deg, rgba(0,0,0,0.6), rgba(0,0,0,0.3));z-index:50;
+  }
+  .panel{
+    background:rgba(255,255,255,0.03);padding:20px;border-radius:12px;text-align:center;
+    color:var(--fg);
+  }
+  button{
+    background:var(--accent);color:#fff;border:0;padding:10px 16px;border-radius:8px;font-weight:600;
+    cursor:pointer;font-size:16px;
+  }
+  #toast{
+    position:fixed;right:12px;bottom:12px;background:#222;padding:10px 14px;border-radius:10px;
+    z-index:60;color:#fff;display:none;align-items:center;gap:10px;
+  }
+  a { color: #9bd; }
+  @media (max-width:480px){
+    #ball{width:52px;height:52px}
+  }
+</style>
+</head>
+<body>
+
+<div id="hud" aria-live="polite">
+  <div id="puan">Puan: 0</div>
+  <div id="time">Süre: 30s</div>
+  <div id="best">En İyi: 0</div>
+</div>
+
+<div id="oyun" role="main" aria-label="Mini Oyun alanı">
+  <div id="ball" role="button" tabindex="0" aria-label="Top">🎯</div>
+</div>
+
+<div id="startOverlay" aria-hidden="false">
+  <div class="panel">
+    <h1>Mini Oyun</h1>
+    <p>30 saniye içinde mümkün olduğunca çok topa tıkla.</p>
+    <div style="margin-top:12px">
+      <button id="startBtn">Oyunu Başlat</button>
+    </div>
+    <p style="font-size:13px;opacity:0.8;margin-top:8px">Ses için tıklayın veya cihazın ses ayarlarını kullanın.</p>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite">
+  <span id="toastText"></span>
+  <button id="unmuteBtn" style="display:none">Sesi Aç</button>
+</div>
+
+<audio id="ses" loop preload="auto">
+  <source src="https://www.soundjay.com/buttons/sounds/button-10.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+(() => {
+  const ball = document.getElementById('ball');
+  const puanEl = document.getElementById('puan');
+  const timeEl = document.getElementById('time');
+  const bestEl = document.getElementById('best');
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const toast = document.getElementById('toast');
+  const toastText = document.getElementById('toastText');
+  const unmuteBtn = document.getElementById('unmuteBtn');
+  const ses = document.getElementById('ses');
+
+  let score = 0;
+  let best = Number(localStorage.getItem('minioyun_best') || 0);
+  bestEl.textContent = 'En İyi: ' + best;
+  let timeLeft = 30;
+  let timerId = null;
+  let gameActive = false;
+
+  // Safe random placement avoiding HUD area
+  function placeBall(){
+    const padding = 8;
+    const ballRect = ball.getBoundingClientRect();
+    const bw = ballRect.width;
+    const bh = ballRect.height;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // Reserve top-left hud area (approx)
+    const hudReserve = { x: 140, y: 80 };
+
+    let x, y, attempts = 0;
+    do {
+      x = Math.random() * (vw - bw - padding*2) + padding;
+      y = Math.random() * (vh - bh - padding*2) + padding;
+      attempts++;
+      // avoid overlapping the HUD roughly
+    } while (x < hudReserve.x && y < hudReserve.y && attempts < 30);
+
+    ball.style.left = Math.round(x) + 'px';
+    ball.style.top = Math.round(y) + 'px';
+  }
+
+  function updateScore(){
+    puanEl.textContent = 'Puan: ' + score;
+  }
+
+  function tick(){
+    timeLeft--;
+    timeEl.textContent = 'Süre: ' + timeLeft + 's';
+
